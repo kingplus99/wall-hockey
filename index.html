@@ -31,7 +31,7 @@ canvas{display:block;border-radius:16px;touch-action:none;box-shadow:0 0 0 5px #
 </style>
 <header>
   <div class="hp"><i style="background:var(--red)"></i><span>電腦</span><b id="hpA">19</b></div>
-  <div class="tools"><button id="pause">暫停</button><button id="sound" aria-pressed="true">音效開</button></div>
+  <div class="tools"><button id="pause">暫停</button><button id="sound" aria-pressed="true">聲音開</button></div>
   <div class="hp b"><b id="hpB">19</b><span>你</span><i style="background:var(--blue)"></i></div>
 </header>
 <main id="stage">
@@ -57,6 +57,7 @@ canvas{display:block;border-radius:16px;touch-action:none;box-shadow:0 0 0 5px #
       <div class="row"><span>難度</span><div class="seg" id="lv"><button data-v="0">新手</button><button data-v="1">大師</button></div></div>
       <div class="row"><span>城牆</span><div class="seg" id="th"><button data-v="2">薄</button><button data-v="3">厚</button></div></div>
     </div>
+    <div class="row"><span>戰鼓配樂</span><div class="seg" id="bgm"><button data-v="1">開</button><button data-v="0">關</button></div></div>
     <div id="mob" hidden>
       <div class="row"><span>推桿離手指</span><div class="seg" id="gap"><button data-v="45">近</button><button data-v="70">中</button><button data-v="95">遠</button></div></div>
       <div class="row" id="vibRow"><span>震動</span><div class="seg" id="vib"><button data-v="1">開</button><button data-v="0">關</button></div></div>
@@ -72,7 +73,7 @@ canvas{display:block;border-radius:16px;touch-action:none;box-shadow:0 0 0 5px #
 const $=i=>document.getElementById(i),W=400,H=720,PR=12,PW=58,PH=9,COLS=8,BW=W/COLS,BH=20,BACK=16;
 const RED='#c93a2b',BLUE='#2160b8',calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
 const cv=$('cv'),g=cv.getContext('2d');
-let cfg={lv:0,th:3,snd:true,gap:70,vib:1};
+let cfg={lv:0,th:3,snd:true,gap:70,vib:1,bgm:1};
 try{Object.assign(cfg,JSON.parse(localStorage.getItem('wallhockey')||'{}'))}catch{}
 if(cfg.th!==2)cfg.th=3;
 if(cfg.v!==2){cfg.v=2;cfg.lv=0}          // 舊版的「趣味」已取消
@@ -87,7 +88,8 @@ const TUNE={minSpeed:250,maxSpeed:880,drag:.22,bounce:.92,
   itemTime:8,wide:1.2,itemEvery:[1.8,3.4],maxItems:4,maxFix:2,iceTime:10,iceSize:4,maxBalls:8};
 // 威力：磚 新手 2 點、大師 4 點，城門 1 點；普通球 1，打到自己的牆減半，火球加倍
 const HP=[2,4],GATE=1,OWN=.5,FIRE=2;
-const AI=[{speed:250,err:46,hit:360},{speed:620,err:7,hit:900}];
+// speed 移動、err 誤差、hit 揮擊速度、wait 搶道具前猶豫幾秒、slip 看走眼的機率
+const AI=[{speed:250,err:46,hit:360,wait:0,slip:0},{speed:500,err:17,hit:720,wait:.5,slip:.15}];
 
 let state='menu',bricks=[],balls=[],items=[],pops=[],fx={fire:[0,0],ice:[0,0],volt:[0,0]},zaps=[],groups=[],fixes=[0,0],rush=0,rushed=false,nextItem=3,A,B,parts=[],shake=0,boom=null,count=0,winner=0,aiErr=0,aiT=0,scale=1,bg;
 const mallet=(y,s)=>({x:W/2,y,tx:W/2,ty:y,vx:0,vy:0,s,wide:0});
@@ -119,6 +121,50 @@ function beep(f,t=.08,type='triangle',v=.16){
 }
 const buzz=p=>{if(cfg.vib&&finger!==null)try{navigator.vibrate?.(p)}catch{}};      // 只有用手指玩時才震動
 function wake(){try{ac??=new AudioContext();ac.resume().catch(()=>{})}catch{}}
+
+// 戰鼓配樂：全部即時合成的原創曲，D 小調，16 小節循環，殘局會跟著變快
+const SONG=[                                 // 每小節：低音根音 + 號角旋律 [第幾個十六分音符, 音高, 長度]
+  [38,[[0,62,6],[6,65,2],[8,69,6],[14,67,2]]],[34,[[0,65,4],[4,62,4],[8,58,8]]],
+  [36,[[0,64,6],[6,67,2],[8,72,4],[12,70,4]]],[38,[[0,69,12]]],
+  [38,[[0,74,6],[6,72,2],[8,69,4],[12,65,4]]],[34,[[0,67,4],[4,70,4],[8,74,8]]],
+  [33,[[0,72,4],[4,70,4],[8,69,4],[12,64,4]]],[38,[[0,62,12]]]];
+const TAIKO={0:1,3:.45,6:.6,8:.9,11:.45,14:.6},hz=m=>440*2**((m-69)/12);
+let mus=null,musN=0,noise;
+function env(c,out,t,v,a,d){const q=c.createGain();q.gain.setValueAtTime(.0001,t);q.gain.exponentialRampToValueAtTime(v,t+a);q.gain.exponentialRampToValueAtTime(.0001,t+d);q.connect(out);return q}
+function hiss(c,out,t,v,d,type,f){
+  if(!noise){noise=c.createBuffer(1,c.sampleRate/2,c.sampleRate);const a=noise.getChannelData(0);for(let i=0;i<a.length;i++)a[i]=Math.random()*2-1}
+  const n=c.createBufferSource(),b=c.createBiquadFilter();n.buffer=noise;b.type=type;b.frequency.value=f;n.connect(b).connect(env(c,out,t,v,.003,d));n.start(t);n.stop(t+d);
+}
+function drum(c,out,t,v){
+  const o=c.createOscillator();o.frequency.setValueAtTime(130,t);o.frequency.exponentialRampToValueAtTime(48,t+.16);
+  o.connect(env(c,out,t,.8*v,.004,.42));o.start(t);o.stop(t+.45);hiss(c,out,t,.22*v,.06,'lowpass',900);
+}
+function horn(c,out,t,m,d,v,cut){
+  const f=c.createBiquadFilter();f.type='lowpass';f.frequency.setValueAtTime(cut*.4,t);f.frequency.linearRampToValueAtTime(cut,t+.07);f.frequency.linearRampToValueAtTime(cut*.5,t+d);
+  const q=c.createGain();q.gain.setValueAtTime(0,t);q.gain.linearRampToValueAtTime(v,t+.04);q.gain.setValueAtTime(v,t+Math.max(.05,d-.08));q.gain.linearRampToValueAtTime(0,t+d);
+  f.connect(q).connect(out);
+  for(const x of[-5,5]){const o=c.createOscillator();o.type='sawtooth';o.frequency.value=hz(m);o.detune.value=x;o.connect(f);o.start(t);o.stop(t+d+.02)}
+}
+function beat(c,out,t,n,len){                // 排一個十六分音符
+  const k=n%16,bar=(n>>4)%16,[root,tune]=SONG[bar%8];
+  if(TAIKO[k])drum(c,out,t,TAIKO[k]);
+  if(k===4||k===12)hiss(c,out,t,.2,.13,'highpass',1800);
+  if(bar%4===3&&k>=10)hiss(c,out,t,.05+(k-10)*.025,.06,'highpass',2200);      // 每四小節一段小鼓滾奏
+  if(k===0||k===8){horn(c,out,t,root,len*7.5,.13,420);horn(c,out,t,root+7,len*7.5,.07,500)}
+  if(bar>=4&&bar<12)for(const[at,m,l]of SONG[bar-4][1])if(at===k)horn(c,out,t,m,len*l*.95,.085,1500);
+}
+function music(){
+  const on=cfg.bgm&&cfg.snd&&ac&&ac.state==='running'&&(state==='play'||state==='count');
+  if(!on){
+    if(mus){const q=mus.g;q.gain.setTargetAtTime(0,ac.currentTime,.08);setTimeout(()=>q.disconnect(),600);musN=mus.n;mus=null}
+    return;
+  }
+  if(!mus){const q=ac.createGain(),z=ac.createDynamicsCompressor();q.gain.value=.42;q.connect(z).connect(ac.destination);mus={g:q,t:ac.currentTime+.06,n:musN}}
+  if(mus.t<ac.currentTime)mus.t=ac.currentTime+.03;
+  const len=15/(104*(1+.35*rush/TUNE.rushTime));
+  while(mus.t<ac.currentTime+.25){beat(ac,mus.g,mus.t,mus.n++,len);mus.t+=len}
+}
+setInterval(music,60);
 
 // 物理
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -203,7 +249,7 @@ function smash(best){
 }
 function think(dt){
   const a=AI[cfg.lv],home=BACK+cfg.th*BH+PH+PR*2+34;
-  if((aiT-=dt)<0){aiT=.35;aiErr=(Math.random()-.5)*2*a.err}
+  if((aiT-=dt)<0){aiT=.35;aiErr=(Math.random()-.5)*2*(Math.random()<a.slip?75:a.err)}
   let max=a.speed,puck=balls[0],bt=1e9;
   for(const b of balls){                  // 多球時先顧最快打到城牆的那顆
     const t=b.vy<0?(b.y-BACK)/-b.vy:50+b.y/100;if(t<bt){bt=t;puck=b}
@@ -218,7 +264,7 @@ function think(dt){
   }else{
     A.tx=W/2+(puck.x-W/2)*.4;A.ty=home+20;
     if(puck.y>H/2+40){                    // 球在對面時，電腦也會去河邊搶道具
-      const reach=cfg.lv?W:130,it=items.filter(i=>Math.abs(i.x-A.x)<reach).sort((a,b)=>Math.abs(a.x-A.x)-Math.abs(b.x-A.x))[0];
+      const reach=cfg.lv?W:130,it=items.filter(i=>i.age>.5+a.wait&&Math.abs(i.x-A.x)<reach).sort((a,b)=>Math.abs(a.x-A.x)-Math.abs(b.x-A.x))[0];
       if(it){A.tx=it.x;A.ty=H/2-PH}
     }
   }
@@ -532,7 +578,7 @@ function show(k){
   $('sub').textContent=pz?'準備好再繼續':ov?`${winner>0?'你':'電腦'}的城還剩 ${left(winner>0?1:0)} 塊磚`:'把對方城牆全部打爆就贏';
   $('resume').hidden=!pz;$('quit').hidden=!pz;$('opts').hidden=pz;$('solo').hidden=pz;$('tip').hidden=pz||ov;
 }
-function start(){wake();finger=null;paintBg();reset();if(mouse)aim(mouse.x,mouse.y,0);count=3;state='count';$('menu').hidden=true;document.activeElement?.blur()}
+function start(){wake();musN=0;if(mus)mus.n=0;finger=null;paintBg();reset();if(mouse)aim(mouse.x,mouse.y,0);count=3;state='count';$('menu').hidden=true;document.activeElement?.blur()}
 let before='play';
 function toggle(){
   if(state==='play'||state==='count'){before=state;state='pause';show('pause')}
@@ -541,9 +587,9 @@ function toggle(){
 $('solo').onclick=start;
 $('pause').onclick=$('resume').onclick=toggle;
 $('quit').onclick=()=>{state='menu';reset();show('menu')};
-const sndUi=()=>{$('sound').textContent=cfg.snd?'音效開':'音效關';$('sound').setAttribute('aria-pressed',cfg.snd)};
+const sndUi=()=>{$('sound').textContent=cfg.snd?'聲音開':'聲音關';$('sound').setAttribute('aria-pressed',cfg.snd)};
 $('sound').onclick=()=>{cfg.snd=!cfg.snd;wake();sndUi();save()};
-for(const id of['lv','th','gap','vib']){
+for(const id of['lv','th','gap','vib','bgm']){
   const bs=[...$(id).children],ui=()=>bs.forEach(b=>b.setAttribute('aria-pressed',+b.dataset.v===cfg[id]));
   bs.forEach(b=>b.onclick=()=>{cfg[id]=+b.dataset.v;ui();save();if(state==='menu'){reset();paintBg()}});ui();
 }
