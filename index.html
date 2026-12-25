@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>守城氣墊球</title>
-<meta name="claude:search" content="A browser game mixing air hockey with brick breaking. Each side guards a brick castle wall with a fragile wooden gate in the middle, using wooden bar paddles, instead of a goal; knock down every rival brick with an iron ball to win. Double-ball, fireball, freeze, longer-paddle, wall-repair and rare lightning items drop into the middle river. Play against the computer in a grassland mode or a snowy mode whose walls are frozen into big blocks, by touch, mouse or keyboard. Drawn as a sunny castle battlefield seen from above, in Traditional Chinese.">
+<meta name="claude:search" content="A browser game mixing air hockey with brick breaking. Each side guards a brick castle wall with a fragile wooden gate in the middle, moving a line of soldiers with wooden shields, instead of a goal; knock down every rival brick with an iron ball to win. Double-ball, fireball, freeze, extra-soldier, wall-repair and rare lightning items drop into the middle river. Play against the computer in a grassland mode or a snowy mode whose walls are frozen into big blocks, by touch, mouse or keyboard. Drawn as a sunny castle battlefield seen from above, in Traditional Chinese.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@500;700;900&display=swap">
 <style>
@@ -59,43 +59,45 @@ canvas{display:block;border-radius:16px;touch-action:none;box-shadow:0 0 0 5px #
     </div>
     <div class="row"><span>戰鼓配樂</span><div class="seg" id="bgm"><button data-v="1">開</button><button data-v="0">關</button></div></div>
     <div id="mob" hidden>
-      <div class="row"><span>推桿離手指</span><div class="seg" id="gap"><button data-v="45">近</button><button data-v="70">中</button><button data-v="95">遠</button></div></div>
+      <div class="row"><span>士兵離手指</span><div class="seg" id="gap"><button data-v="45">近</button><button data-v="70">中</button><button data-v="95">遠</button></div></div>
       <div class="row" id="vibRow"><span>震動</span><div class="seg" id="vib"><button data-v="1">開</button><button data-v="0">關</button></div></div>
     </div>
     <button class="go" id="resume" hidden>繼續</button>
     <button class="go" id="solo">開始對戰</button>
     <button class="go" id="quit" hidden>回主選單</button>
-    <p id="tip">推桿會跟著滑鼠，手機上會停在手指上方。城門一下就爆，磚在新手打 2 下碎。極地的磚凍成大冰塊，會一起受傷，打 4 下碎。道具掉在中間河道，先碰到先贏。</p>
+    <p id="tip">士兵會跟著滑鼠，手機上會停在手指上方。城門一下就爆，磚在新手打 2 下碎。極地的磚凍成大冰塊，會一起受傷，打 4 下碎。道具掉在中間河道，先碰到先贏。</p>
   </section>
 </main>
 <script>
 {
-const $=i=>document.getElementById(i),W=400,H=720,PR=12,PW=58,PH=9,COLS=8,BW=W/COLS,BH=20,BACK=16;
+const $=i=>document.getElementById(i),W=400,H=720,PR=12,UNIT=19.5,PH=11,COLS=8,BW=W/COLS,BH=20,BACK=16;
 const RED='#c93a2b',BLUE='#2160b8',calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
 const cv=$('cv'),g=cv.getContext('2d');
-let cfg={lv:0,th:3,snd:true,gap:70,vib:1,bgm:1};
+let cfg={lv:0,th:2,snd:true,gap:70,vib:1,bgm:1};
 try{Object.assign(cfg,JSON.parse(localStorage.getItem('wallhockey')||'{}'))}catch{}
 if(cfg.th!==2)cfg.th=3;
 const polar=()=>cfg.lv===1;                  // 極地：電腦跟新手一樣，城牆全程冰凍、沒有冰凍道具
-if(cfg.v!==2){cfg.v=2;cfg.lv=0}          // 舊版的「趣味」已取消
+if(!(cfg.v>=2))cfg.lv=0;
+if(!(cfg.v>=3))cfg.th=2;                      // 預設改成薄牆
+cfg.v=3;
 if(cfg.lv!==1)cfg.lv=0;
 if(![45,70,95].includes(cfg.gap))cfg.gap=70;
 const save=()=>{try{localStorage.setItem('wallhockey',JSON.stringify(cfg))}catch{}};
 
 // 可調整的數值：想改手感先改這裡
 const TUNE={minSpeed:250,maxSpeed:880,drag:.22,bounce:.92,
-  rushAt:5,rushTime:20,rushBoost:.5,      // 剩幾塊開始加速、幾秒加到最快、最多加多少
+  rushAt:5,rushTime:20,rushBoost:.5,paceAt:60,paceEvery:30,paceStep:.12,paceMax:6,      // 剩幾塊開始加速、幾秒加到最快、最多加多少
  
-  itemTime:8,wide:1.2,itemEvery:[1.8,3.4],maxItems:4,maxFix:2,iceTime:10,iceSize:4,maxBalls:8};
-// 威力：磚 新手 2 點、極地 4 點，城門 1 點；普通球 1，打到自己的牆減半，火球加倍
-const HP=[2,4],GATE=1,OWN=.5,FIRE=2;
+  itemTime:8,troops:3,itemEvery:[1.8,3.4],maxItems:4,maxFix:2,iceTime:10,iceSize:4,maxBalls:8};
+// 威力：磚 新手 2 點、極地 4 點，城門 1 點；普通球 1，打到自己的牆剩四分之一，火球加倍
+const HP=[2,4],GATE=1,OWN=.25,FIRE=2;
 // speed 移動、err 誤差、hit 揮擊速度、wait 搶道具前猶豫幾秒、slip 看走眼的機率
-const AI=[{speed:250,err:46,hit:360,wait:0,slip:0,reach:130},{speed:500,err:17,hit:720,wait:.5,slip:.15,reach:400}];   // 第二組是強電腦，留給之後的闖關模式
+const AI=[{speed:345,err:33,hit:500,wait:0,slip:0,reach:210},{speed:500,err:17,hit:720,wait:.5,slip:.15,reach:400}];   // 第二組是強電腦，留給之後的闖關模式
 const foeAI=AI[0];
 
-let state='menu',bricks=[],balls=[],items=[],pops=[],fx={fire:[0,0],ice:[0,0],volt:[0,0]},zaps=[],groups=[],fixes=[0,0],rush=0,rushed=false,nextItem=3,A,B,parts=[],shake=0,boom=null,count=0,winner=0,aiErr=0,aiT=0,scale=1,bg;
+let state='menu',bricks=[],balls=[],items=[],pops=[],fx={fire:[0,0],ice:[0,0],volt:[0,0]},zaps=[],groups=[],fixes=[0,0],rush=0,rushed=false,clock=0,nextItem=3,A,B,parts=[],shake=0,boom=null,count=0,winner=0,aiErr=0,aiT=0,scale=1,bg;
 const mallet=(y,s)=>({x:W/2,y,tx:W/2,ty:y,vx:0,vy:0,s,wide:0});
-const half=m=>PW/2*(m.wide>0?TUNE.wide:1);
+const troops=m=>TUNE.troops+(m.wide>0?1:0),half=m=>troops(m)*UNIT/2;
 function reset(){
   bricks=[];
   for(let r=0;r<cfg.th;r++)for(let c=0;c<COLS;c++){
@@ -105,7 +107,7 @@ function reset(){
   }
   // 城門：寬兩格、跟城牆一樣厚，打一下就爆
   for(const s of[0,1])bricks.push({s,gate:true,x:3*BW,y:s?H-BACK-cfg.th*BH:BACK,w:2*BW,h:cfg.th*BH,on:true,hp:GATE,r:0,c:3});
-  A=mallet(190,0);B=mallet(H-190,1);parts=[];items=[];pops=[];fx={fire:[0,0],ice:[0,0],volt:[0,0]};zaps=[];groups=[];fixes=[0,0];rush=0;rushed=false;nextItem=3;boom=null;winner=0;
+  A=mallet(190,0);B=mallet(H-190,1);parts=[];items=[];pops=[];fx={fire:[0,0],ice:[0,0],volt:[0,0]};zaps=[];groups=[];fixes=[0,0];rush=0;rushed=false;clock=0;nextItem=3;boom=null;winner=0;
   if(polar())for(const b of bricks.slice().sort((a,z)=>z.r-a.r||a.c-z.c))if(!b.gate&&!iced(b))freeze(b,Infinity);
   serve(Math.random()<.5?1:-1);hud();
 }
@@ -164,7 +166,7 @@ function music(){
   }
   if(!mus){const q=ac.createGain(),z=ac.createDynamicsCompressor();q.gain.value=.42;q.connect(z).connect(ac.destination);mus={g:q,t:ac.currentTime+.06,n:musN}}
   if(mus.t<ac.currentTime)mus.t=ac.currentTime+.03;
-  const len=15/(104*(1+.35*rush/TUNE.rushTime));
+  const len=15/(104*Math.min(1.45,1+(tempo()-1)*.5));
   while(mus.t<ac.currentTime+.25){beat(ac,mus.g,mus.t,mus.n++,len);mus.t+=len}
 }
 setInterval(music,60);
@@ -188,7 +190,7 @@ function hitM(m,puck){
   if(d>=PR)return;
   if(d>.01){nx=dx/d;ny=dy/d;puck.x=cx+nx*PR;puck.y=cy+ny*PR}
   else{nx=0;ny=puck.y<m.y?-1:1;puck.y=m.y+ny*(PH+PR)}
-  puck.own=m;
+  puck.own=m;m.jab=performance.now();
   const v=(puck.vx-m.vx)*nx+(puck.vy-m.vy)*ny;
   if(v<0){
     puck.vx-=(1+TUNE.bounce)*v*nx;puck.vy-=(1+TUNE.bounce)*v*ny;
@@ -197,6 +199,9 @@ function hitM(m,puck){
   }
   if(puck.x<PR||puck.x>W-PR){puck.x=clamp(puck.x,PR,W-PR);puck.y=m.y+(puck.y<m.y?-1:1)*(PH+PR)}
 }
+// 球速倍率：開打 paceAt 秒後，每 paceEvery 秒加快一級；殘局再往上加
+const pace=()=>clock<TUNE.paceAt?0:Math.min(TUNE.paceMax,1+Math.floor((clock-TUNE.paceAt)/TUNE.paceEvery));
+const tempo=()=>1+pace()*TUNE.paceStep+rush/TUNE.rushTime*TUNE.rushBoost;
 const power=(b,k)=>b.own?fx[k][b.own.s]:0;      // 看最後碰到球的是誰
 function hitB(puck){
   let best,pen=0,nx,ny;
@@ -274,7 +279,7 @@ function think(dt){
   moveM(A,dt,max);
 }
 // 道具（w 是出現權重，越小越稀有）
-const KIND={volt:{t:'閃電球',c:'#6a3fc0',w:3,stay:3},multi:{t:'球數 ×2',c:'#2f9e8f',w:10,stay:5},fire:{t:'火球',c:'#e2571e',w:10,stay:4},ice:{t:'冰凍',c:'#2b8fd0',w:10,stay:4},wide:{t:'推桿加長',c:'#a4632a',w:10,stay:5},wall:{t:'修牆',c:'#c2417c',w:10,stay:2}};
+const KIND={volt:{t:'閃電球',c:'#6a3fc0',w:3,stay:3},multi:{t:'球數 ×2',c:'#2f9e8f',w:10,stay:5},fire:{t:'火球',c:'#e2571e',w:10,stay:4},ice:{t:'冰凍',c:'#2b8fd0',w:10,stay:4},wide:{t:'援軍 +1',c:'#a4632a',w:10,stay:5},wall:{t:'修牆',c:'#c2417c',w:10,stay:2}};
 const life=i=>.5+KIND[i.k].stay;      // 落地 0.5 秒後可以拿，stay 是停留秒數
 function drop(){                          // 一律掉在正中間的河道，雙方距離相同
   const ks=Object.keys(KIND).filter(k=>
@@ -348,6 +353,8 @@ function step(dt){
   moveM(B,dt,mb);
   think(dt);
   runItems(dt);
+  const p0=pace();clock+=dt;
+  if(pace()>p0){pops.push({x:W/2,y:H/2+110,t:'球速提升！',l:1.4});beep(520,.12);setTimeout(()=>beep(780,.18),90)}
   if(Math.min(left(0),left(1))<=TUNE.rushAt){
     rush=Math.min(TUNE.rushTime,rush+dt);
     if(!rushed){rushed=true;pops.push({x:W/2,y:H/2+70,t:'殘局加速！',l:1.6});beep(700,.15);setTimeout(()=>beep(1050,.25),120)}
@@ -359,7 +366,7 @@ function ball(puck,dt){
   hitM(A,puck);hitM(B,puck);hitB(puck);
   if(puck.x<PR){puck.x=PR;puck.vx=Math.abs(puck.vx);beep(520,.03)}
   if(puck.x>W-PR){puck.x=W-PR;puck.vx=-Math.abs(puck.vx);beep(520,.03)}
-  const sp=Math.hypot(puck.vx,puck.vy)||1,k=1+rush/TUNE.rushTime*TUNE.rushBoost,lo=TUNE.minSpeed*k,want=clamp(sp-(sp-lo)*TUNE.drag*dt,lo,TUNE.maxSpeed*(1+(k-1)*.4));
+  const sp=Math.hypot(puck.vx,puck.vy)||1,k=tempo(),lo=TUNE.minSpeed*k,want=clamp(sp-(sp-lo)*TUNE.drag*dt,lo,TUNE.maxSpeed*(1+(k-1)*.4));
   puck.vx*=want/sp;puck.vy*=want/sp;
   if(Math.abs(puck.vy)<80)puck.vy=(puck.vy<0?-1:1)*80;      // 避免球一直橫向來回
   if(puck.y<BACK+PR){puck.y=BACK+PR;puck.vy=Math.abs(puck.vy);beep(520,.03)}      // 底線會反彈
@@ -437,22 +444,28 @@ function gate(b){
     g.fillStyle=b.s?BLUE:RED;g.fillRect(px+3,(b.s?top:top-9),8,9);
   }
 }
-function paddle(m){                      // 推桿：彈弓木紋橫條，兩端纏隊伍顏色的橡皮筋
-  const h=half(m),x=m.x-h,y=m.y-PH,w=h*2,t=PH*2;
-  if(m.wide>1.5||m.wide>0&&m.wide*8%2<1){g.fillStyle='#f6c22f';rr(g,x-3,y-3,w+6,t+6,8);g.fill()}
-  g.fillStyle='#0003';rr(g,x+4,y+6,w,t,5);g.fill();
-  g.fillStyle='#6b3f1a';rr(g,x,y,w,t,5);g.fill();
-  g.save();rr(g,x+1.5,y+1.5,w-3,t-3,4);g.clip();
-  g.fillStyle='#c98b4a';g.fillRect(x,y,w,t);g.lineWidth=1.4;
-  for(let k=0;k<5;k++){                    // 橫向木紋，繞過中間的木節
-    const yy=y+2+k*3.6,b=(k-2)*2.2;g.strokeStyle=k%2?'#e0aa68':'#9a5f2a';
-    g.beginPath();g.moveTo(x,yy);g.bezierCurveTo(m.x-9,yy+b,m.x+9,yy+b,x+w,yy+1);g.stroke();
+function paddle(m){                      // 士兵排成盾牆，木紋盾牌朝向敵城
+  const n=troops(m),f=m.s?-1:1,now=performance.now(),x0=m.x-(n-1)*UNIT/2,c=m.s?BLUE:RED,dk=m.s?'#174785':'#8f2419';
+  const run=calm?0:Math.min(1,Math.hypot(m.vx,m.vy)/250),jab=Math.max(0,1-(now-(m.jab||-999))/160)*7;
+  for(let i=0;i<n;i++){
+    const extra=i===TUNE.troops;
+    if(extra&&m.wide<1.5&&m.wide*8%2<1)continue;             // 援軍快離開時閃爍
+    const x=x0+i*UNIT,y=m.y-f*3+Math.sin(now/55+i*2)*1.3*run,sy=m.y+f*(PH-4);
+    g.fillStyle='#0003';g.beginPath();g.ellipse(x+3,m.y+5,UNIT/2,PH,0,0,7);g.fill();
+    g.lineCap='round';                                        // 長矛
+    g.strokeStyle='#6b3f1a';g.lineWidth=2.4;g.beginPath();g.moveTo(x+7,y-f*8);g.lineTo(x+7,sy+f*(9+jab));g.stroke();
+    g.fillStyle='#e8edf0';g.strokeStyle='#4d565e';g.lineWidth=1;g.beginPath();g.moveTo(x+4,sy+f*(9+jab));g.lineTo(x+7,sy+f*(17+jab));g.lineTo(x+10,sy+f*(9+jab));g.closePath();g.fill();g.stroke();
+    g.lineCap='butt';
+    g.fillStyle=dk;g.beginPath();g.ellipse(x,y,9,6.6,0,0,7);g.fill();              // 肩膀
+    g.fillStyle=c;g.beginPath();g.ellipse(x,y+f,8,5,0,0,7);g.fill();
+    dot(x,y,6.2,'#59626a');dot(x,y,5.2,'#aeb8bf');dot(x-1.6,y-1.8,1.8,'#fff');      // 頭盔
+    g.fillStyle=extra?'#f6c22f':c;g.strokeStyle='#1c2a22';g.lineWidth=.8;g.beginPath();g.ellipse(x,y-f*2,1.9,5.4,0,0,7);g.fill();g.stroke();
+    const w=UNIT-1.5,h=8;                                     // 木盾
+    g.fillStyle='#6b3f1a';rr(g,x-w/2,sy-h/2,w,h,3);g.fill();
+    g.fillStyle='#c98b4a';rr(g,x-w/2+1.2,sy-h/2+1.2,w-2.4,h-2.4,2);g.fill();
+    g.strokeStyle='#9a5f2a';g.lineWidth=1;g.beginPath();g.moveTo(x-w/2+2,sy-1);g.quadraticCurveTo(x,sy-2.4,x+w/2-2,sy-1);g.moveTo(x-w/2+2,sy+1.6);g.quadraticCurveTo(x,sy+.4,x+w/2-2,sy+1.6);g.stroke();
+    g.fillStyle=c;g.fillRect(x-2.6,sy-h/2+1,5.2,h-2);dot(x,sy,1.7,'#f6c22f');
   }
-  g.fillStyle='#7a4a20';g.beginPath();g.ellipse(m.x,m.y,5,2.8,0,0,7);g.fill();
-  g.fillStyle='#d79a57';g.beginPath();g.ellipse(m.x,m.y,2.4,1.2,0,0,7);g.fill();
-  g.fillStyle=m.s?BLUE:RED;g.fillRect(x+6,y,8,t);g.fillRect(x+w-14,y,8,t);
-  g.fillStyle='#ffffff55';g.fillRect(x+8,y,1.5,t);g.fillRect(x+w-12,y,1.5,t);
-  g.restore();
 }
 const dot=(x,y,r,c)=>{g.fillStyle=c;g.beginPath();g.arc(x,y,r,0,7);g.fill()};
 function flame(x,y,z,c){g.fillStyle=c;g.beginPath();g.moveTo(x,y-z);g.bezierCurveTo(x+z*.2,y-z*.4,x+z*.8,y-z*.2,x+z*.7,y+z*.35);g.bezierCurveTo(x+z*.5,y+z,x-z*.5,y+z,x-z*.7,y+z*.35);g.bezierCurveTo(x-z*.75,y-z*.1,x-z*.2,y-z*.2,x,y-z);g.fill()}
@@ -472,7 +485,11 @@ function icon(k){
   if(i.k==='ice'){g.strokeStyle='#2b8fd0';g.lineWidth=2.4;g.lineCap='round';g.beginPath();for(let a=0;a<6;a++){const c=Math.cos(a*Math.PI/3+.52),n=Math.sin(a*Math.PI/3+.52);g.moveTo(0,0);g.lineTo(c*11,n*11);g.moveTo(c*6-n*3.5+c*3,n*6+c*3.5+n*3);g.lineTo(c*6,n*6);g.lineTo(c*6+n*3.5+c*3,n*6-c*3.5+n*3)}g.stroke();g.lineCap='butt'}
   if(i.k==='volt'){g.fillStyle='#f6c22f';g.strokeStyle='#6a3fc0';g.lineWidth=1.5;g.lineJoin='round';g.beginPath();for(const[u,v]of[[3,-12],[-8,2],[-1,2],[-4,12],[8,-3],[1,-3]])g.lineTo(u,v);g.closePath();g.fill();g.stroke()}
   if(i.k==='wall'){g.fillStyle='#c2417c';for(const[u,v,w]of[[-10,-8,9],[1,-8,9],[-10,-2,4],[-4,-2,9],[-10,4,9]])g.fillRect(u,v,w,5);g.fillRect(4,3,3,9);g.fillRect(1,6,9,3)}
-  if(i.k==='wide'){g.fillStyle='#a4632a';g.fillRect(-6,-3,12,6);for(const d of[-1,1]){g.beginPath();g.moveTo(d*12,0);g.lineTo(d*7,-5);g.lineTo(d*7,5);g.fill()}}
+  if(i.k==='wide'){                       // 援軍：頭盔加號
+    g.fillStyle='#c93a2b';g.beginPath();g.ellipse(-3,-9,2.6,5,0,0,7);g.fill();
+    g.fillStyle='#8d979f';g.beginPath();g.arc(-3,0,8,Math.PI,0);g.lineTo(5,8);g.lineTo(1,8);g.lineTo(1,3);g.lineTo(-7,3);g.lineTo(-7,8);g.lineTo(-11,8);g.closePath();g.fill();
+    g.fillStyle='#1c2a22';g.fillRect(-8,0,10,2.4);g.fillStyle='#a4632a';g.fillRect(8,-1,3,9);g.fillRect(5,2,9,3);
+  }
 }
 function timers(m){                       // 推桿旁的道具倒數，畫在靠自己城牆那一側
   const on=['fire','ice','volt'].map(k=>[k,fx[k][m.s]]).concat([['wide',m.wide]]).filter(a=>a[1]>0),w=44;
@@ -565,7 +582,7 @@ function aim(cx,cy,gap){
   const r=cv.getBoundingClientRect(),low=H-(BACK+cfg.th*BH+PH+PR*2+4);
   const x=(cx-r.left)/r.width*W,y=(cy-r.top)/r.height*H,up=Math.min(gap/r.height*H,H-10-low);
   B.tx=x;B.ty=y-up;bounds(B);
-  return Math.abs(B.tx-x)<PW/2&&Math.abs(B.ty-y+up)<PH*2;     // 推桿到得了這個位置
+  return Math.abs(B.tx-x)<half(B)&&Math.abs(B.ty-y+up)<PH*2;     // 推桿到得了這個位置
 }
 const live=()=>state==='play'||state==='count';
 addEventListener('pointerdown',e=>{
