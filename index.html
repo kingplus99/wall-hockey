@@ -60,7 +60,7 @@ canvas{display:block;border-radius:16px;touch-action:none;box-shadow:0 0 0 5px #
     <button class="go" id="resume" hidden>繼續</button>
     <button class="go" id="solo">開始對戰</button>
     <button class="go" id="quit" hidden>回主選單</button>
-    <p id="tip">推桿會跟著滑鼠，手機上會停在手指上方。城門一下就爆，磚在新手打 2 下碎、大師打 4 下碎。道具掉在中間河道，先碰到先贏。</p>
+    <p id="tip">推桿會跟著滑鼠，手機上會停在手指上方。城門一下就爆，磚在新手打 2 下碎、大師打 4 下碎。道具掉在中間河道，火球等威力只對對方的牆有效。</p>
   </section>
 </main>
 <script>
@@ -77,12 +77,12 @@ const save=()=>{try{localStorage.setItem('wallhockey',JSON.stringify(cfg))}catch
 
 // 可調整的數值：想改手感先改這裡
 const TUNE={minSpeed:250,maxSpeed:880,drag:.22,bounce:.92,fingerGap:70,
-  itemTime:8,wide:1.2,itemEvery:[1.8,3.4],maxItems:4,iceTime:10,iceSize:4,maxBalls:8};
+  itemTime:8,wide:1.2,itemEvery:[1.8,3.4],maxItems:4,maxFix:2,iceTime:10,iceSize:4,maxBalls:8};
 // 威力：磚 新手 2 點、大師 4 點，城門 1 點；普通球 1，打到自己的牆減半，火球加倍
 const HP=[2,4],GATE=1,OWN=.5,FIRE=2;
 const AI=[{speed:250,err:46,hit:360},{speed:620,err:7,hit:900}];
 
-let state='menu',bricks=[],balls=[],items=[],pops=[],fire=0,ice=0,volt=0,zaps=[],groups=[],nextItem=3,A,B,parts=[],shake=0,boom=null,count=0,winner=0,aiErr=0,aiT=0,scale=1,bg;
+let state='menu',bricks=[],balls=[],items=[],pops=[],fx={fire:[0,0],ice:[0,0],volt:[0,0]},zaps=[],groups=[],fixes=[0,0],nextItem=3,A,B,parts=[],shake=0,boom=null,count=0,winner=0,aiErr=0,aiT=0,scale=1,bg;
 const mallet=(y,s)=>({x:W/2,y,tx:W/2,ty:y,vx:0,vy:0,s,wide:0});
 const half=m=>PW/2*(m.wide>0?TUNE.wide:1);
 function reset(){
@@ -94,7 +94,7 @@ function reset(){
   }
   // 城門：寬兩格、跟城牆一樣厚，打一下就爆
   for(const s of[0,1])bricks.push({s,gate:true,x:3*BW,y:s?H-BACK-cfg.th*BH:BACK,w:2*BW,h:cfg.th*BH,on:true,hp:GATE,r:0,c:3});
-  A=mallet(190,0);B=mallet(H-190,1);parts=[];items=[];pops=[];fire=0;ice=0;volt=0;zaps=[];groups=[];nextItem=3;boom=null;winner=0;
+  A=mallet(190,0);B=mallet(H-190,1);parts=[];items=[];pops=[];fx={fire:[0,0],ice:[0,0],volt:[0,0]};zaps=[];groups=[];fixes=[0,0];nextItem=3;boom=null;winner=0;
   serve(Math.random()<.5?1:-1);hud();
 }
 function serve(d){const a=(Math.random()-.5)*1.1;balls=[{x:W/2,y:H/2,vx:Math.sin(a)*280,vy:Math.cos(a)*280*d,ttl:Infinity,own:null,trail:[]}]}
@@ -140,6 +140,7 @@ function hitM(m,puck){
   }
   if(puck.x<PR||puck.x>W-PR){puck.x=clamp(puck.x,PR,W-PR);puck.y=m.y+(puck.y<m.y?-1:1)*(PH+PR)}
 }
+const power=(b,k)=>b.own?fx[k][b.own.s]:0;      // 看最後碰到球的是誰
 function hitB(puck){
   let best,pen=0,nx,ny;
   for(const b of bricks){
@@ -153,6 +154,8 @@ function hitB(puck){
   if(v>=0)return;
   puck.vx-=2*v*nx;puck.vy-=2*v*ny;
   const own=puck.own&&puck.own.s===best.s?OWN:1;
+  // 火球、冰球、閃電球：只有持有者打出去、而且打到對方的牆才有效
+  const foe=puck.own&&puck.own.s!==best.s,fire=foe?power(puck,'fire'):0,ice=foe?power(puck,'ice'):0,volt=foe?power(puck,'volt'):0;
   if(ice>0&&!best.gate&&!iced(best))freeze(best);
   const line=volt>0&&!best.gate?bricks.filter(b=>b.on&&!b.gate&&b.s===best.s&&b.c===best.c):[best];   // 閃電球：打整個直列
   const hits=new Map(line.flatMap(block).map(b=>[b,own*(fire>0?FIRE:1)]));   // 冰凍的磚一起受傷
@@ -214,11 +217,12 @@ function think(dt){
   moveM(A,dt,max);
 }
 // 道具（w 是出現權重，越小越稀有）
-const KIND={volt:{t:'閃電球',c:'#6a3fc0',w:3},multi:{t:'球數 ×2',c:'#2f9e8f',w:10},fire:{t:'火球',c:'#e2571e',w:10},ice:{t:'冰凍',c:'#2b8fd0',w:10},wide:{t:'推桿加長',c:'#a4632a',w:10},wall:{t:'修牆',c:'#c2417c',w:10}};
+const KIND={volt:{t:'閃電球',c:'#6a3fc0',w:3},multi:{t:'球數 ×2',c:'#2f9e8f',w:10},fire:{t:'火球',c:'#e2571e',w:10},ice:{t:'冰凍',c:'#2b8fd0',w:10},wide:{t:'推桿加長',c:'#a4632a',w:10},wall:{t:'修牆',c:'#c2417c',w:10,stay:2}};
+const life=i=>.5+(KIND[i.k].stay||9.5);      // 落地 0.5 秒後可以拿，stay 是停留秒數
 function drop(){                          // 一律掉在正中間的河道，雙方距離相同
   const ks=Object.keys(KIND).filter(k=>
     k==='multi'?!items.some(i=>i.k==='multi')&&balls.every(b=>b.ttl===Infinity):      // 多球效果結束前不再出現
-    k==='wall'?bricks.some(b=>!b.on&&!b.gate):true);                                  // 有磚被打掉才會出現修牆
+    k==='wall'?bricks.some(b=>!b.on&&!b.gate&&fixes[b.s]<TUNE.maxFix):true);           // 還有人能修、也有磚可補才會出現修牆
   let q=Math.random()*ks.reduce((a,k)=>a+KIND[k].w,0),x,y,n=0;
   const k=ks.find(k=>(q-=KIND[k].w)<0)||'fire';
   do{x=40+Math.random()*(W-80);y=H/2}while(n++<40&&items.some(i=>Math.hypot(i.x-x,i.y-y)<60));
@@ -241,17 +245,18 @@ function repair(s){                        // 補回最多 4 塊互不相連的�
 }
 function take(it,who){
   it.got=true;let txt=KIND[it.k].t;
-  if(it.k==='wall'){const n=repair(who.s);txt=n?`修牆 +${n}`:'城牆完好'}
+  if(it.k==='wall'){
+    if(fixes[who.s]>=TUNE.maxFix)txt='修牆次數已用完';      // 每一方每局最多修 maxFix 次
+    else{const n=repair(who.s);if(n)fixes[who.s]++;txt=n?`修牆 +${n}，剩 ${TUNE.maxFix-fixes[who.s]} 次`:'城牆完好'}
+  }
   if(it.k==='multi')for(const b of balls.slice()){
     if(balls.length>=TUNE.maxBalls)break;
     const q=.45,c=Math.cos(q),n=Math.sin(q);
     balls.push({x:b.x,y:b.y,vx:b.vx*c-b.vy*n,vy:b.vx*n+b.vy*c,ttl:TUNE.itemTime,own:b.own,trail:[]});
   }
-  if(it.k==='fire')fire=TUNE.itemTime;
-  if(it.k==='ice')ice=TUNE.itemTime;
-  if(it.k==='volt')volt=TUNE.itemTime;
+  if(fx[it.k])fx[it.k][who.s]=TUNE.itemTime;
   if(it.k==='wide')who.wide=TUNE.itemTime;
-  pops.push({x:clamp(it.x,60,W-60),y:it.y,t:txt,l:1.1});
+  pops.push({x:clamp(it.x,100,W-100),y:it.y,t:txt,l:1.1});
   beep(660,.1);setTimeout(()=>beep(990,.16),80);
 }
 function runItems(dt){
@@ -261,11 +266,11 @@ function runItems(dt){
   }
   for(const it of items){
     if((it.age+=dt)<.5)continue;            // 還在空中
-    for(const b of balls)if(!it.got&&Math.hypot(b.x-it.x,b.y-it.y)<PR+17)take(it,b.own||(b.vy<0?B:A));
+    for(const b of balls)if(!it.got&&Math.hypot(b.x-it.x,b.y-it.y)<PR+17){b.own??=b.vy<0?B:A;take(it,b.own)}
     for(const m of[A,B])if(!it.got&&Math.hypot(it.x-clamp(it.x,m.x-half(m),m.x+half(m)),it.y-clamp(it.y,m.y-PH,m.y+PH))<17)take(it,m);
   }
-  items=items.filter(i=>!i.got&&i.age<10);
-  fire=Math.max(0,fire-dt);ice=Math.max(0,ice-dt);volt=Math.max(0,volt-dt);
+  items=items.filter(i=>!i.got&&i.age<life(i));
+  for(const k in fx)for(const i of[0,1])fx[k][i]=Math.max(0,fx[k][i]-dt);
   for(const q of groups)q.t-=dt;groups=groups.filter(q=>q.t>0);A.wide=Math.max(0,A.wide-dt);B.wide=Math.max(0,B.wide-dt);
   for(const b of balls)if((b.ttl-=dt)<=0)for(let i=0;i<8;i++)parts.push({x:b.x,y:b.y,vx:(Math.random()-.5)*200,vy:(Math.random()-.5)*200,l:.4,z:4,c:'#fff'});
   balls=balls.filter(b=>b.ttl>0);
@@ -379,7 +384,7 @@ const dot=(x,y,r,c)=>{g.fillStyle=c;g.beginPath();g.arc(x,y,r,0,7);g.fill()};
 function flame(x,y,z,c){g.fillStyle=c;g.beginPath();g.moveTo(x,y-z);g.bezierCurveTo(x+z*.2,y-z*.4,x+z*.8,y-z*.2,x+z*.7,y+z*.35);g.bezierCurveTo(x+z*.5,y+z,x-z*.5,y+z,x-z*.7,y+z*.35);g.bezierCurveTo(x-z*.75,y-z*.1,x-z*.2,y-z*.2,x,y-z);g.fill()}
 function item(i){
   const k=Math.min(1,i.age/.5),z=1+(1-k)*1.6;
-  if(i.age>8&&i.age*6%2<1)return;           // 快消失時閃爍
+  if(i.age>life(i)-(KIND[i.k].stay?1:2)&&i.age*6%2<1)return;           // 快消失時閃爍
   g.fillStyle='#0004';g.beginPath();g.ellipse(i.x+3,i.y+6,17*k,14*k,0,0,7);g.fill();
   g.save();g.translate(i.x,i.y-(1-k)*120);g.scale(z,z);
   dot(0,0,18,KIND[i.k].c);dot(0,0,14.5,'#fffdf5');
@@ -402,6 +407,7 @@ function zap(z){
   g.globalAlpha=1;
 }
 function drawBall(b){
+  const fire=power(b,'fire'),ice=power(b,'ice'),volt=power(b,'volt');
   const zp=volt>1.5||volt>0&&volt*8%2<1;
   const hot=fire>1.5||fire>0&&fire*8%2<1,cold=ice>1.5||ice>0&&ice*8%2<1;
   b.trail.forEach((t,i)=>{const k=i/b.trail.length;dot(t.x,t.y,PR*k*(hot||zp?1.25:1),zp?`rgba(${i%2?'255,242,122':'140,95,230'},${k*.85})`:hot?`rgba(${i%2?'246,194,47':'226,87,30'},${k*.8})`:cold?`rgba(190,236,255,${k*.8})`:`rgba(255,255,255,${k*.35})`)});
@@ -414,6 +420,9 @@ function drawBall(b){
   else if(hot){dot(b.x,b.y,PR+(cold?2:4),'#f6c22f');dot(b.x,b.y,PR+1,'#e2571e');dot(b.x,b.y,PR-4,'#7c1f0c')}
   else{dot(b.x,b.y,PR,'#23272b');dot(b.x-2,b.y-2,PR-4,'#565d64')}
   dot(b.x-4,b.y-5,2.6,'#fff');
+  if(hot||cold||zp){                       // 外圈顏色＝這顆球是誰的
+    for(const[w,c]of[[6,'#fff'],[3.5,b.own.s?BLUE:RED]]){g.strokeStyle=c;g.lineWidth=w;g.beginPath();g.arc(b.x,b.y,PR+9,0,7);g.stroke()}
+  }
   if(zp)for(let i=0;i<3;i++){const a=(calm?0:Math.random()*2)+i*2.1,c=Math.cos(a),n=Math.sin(a);zig(b.x+c*PR,b.y+n*PR,b.x+c*(PR+15),b.y+n*(PR+15),7,2.2,'#fff27a')}
 }
 function draw(){
